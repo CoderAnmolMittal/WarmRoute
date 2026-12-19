@@ -1,0 +1,153 @@
+// DynamoDB store. One table, partition key `pk` = "<TYPE>#<id>", plus a GSI `byType`
+// (type, pk) so each kind of item can be listed with a Query instead of a Scan.
+// Every state change is a single conditional write, which is what stops two volunteers
+// from claiming the same bundle.
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+  DeleteCommand,
+} from '@aws-sdk/lib-dynamodb';
+import { ConflictError, NotFoundError } from '../core.js';
+
+const key = (type, id) => ({ pk: `${type.toUpperCase()}#${id}` });
+const strip = (item) => {
+  if (!item) return item;
+  const { pk, ttl, ...rest } = item;
+  return rest;
+};
+const isConditionFail = (e) => e?.name === 'ConditionalCheckFailedException';
+
+export function createDynamoStore({ tableName, client } = {}) {
+  const TableName = tableName || process.env.TABLE_NAME;
+  const doc = DynamoDBDocumentClient.from(client || new DynamoDBClient({}), {
+    marshallOptions: { removeUndefinedValues: true },
+  });
+
+  async function update(type, id, { set = {}, remove = [], condition, values = {}, names = {} }) {
+    const sets = Object.keys(set).map((k, i) => {
+      names[`#s${i}`] = k;
+      values[`:s${i}`] = set[k];
+      return `#s${i} = :s${i}`;
+    });
+    const removes = remove.map((k, i) => {
+      names[`#r${i}`] = k;
+      return `#r${i}`;
+    });
+    let expr = sets.length ? `SET ${sets.join(', ')}` : '';
+    if (removes.length) expr += ` REMOVE ${removes.join(', ')}`;
+    const res = await doc.send(
+      new UpdateCommand({
+        TableName,
+        Key: key(type, id),
+        UpdateExpression: expr.trim(),
+        ConditionExpression: `attribute_exists(pk) AND (${condition})`,
+        ExpressionAttributeNames: names,
+        ExpressionAttributeValues: values,
+        ReturnValues: 'ALL_NEW',
+      })
+    );
+    return strip(res.Attributes);
+  }
+
+  async function exists(type, id) {
+    const r = await doc.send(new GetCommand({ TableName, Key: key(type, id) }));
+    return !!r.Item;
+  }
+
+  return {
+    kind: 'dynamodb',
+    async list(type) {
+      const out = [];
+      let ExclusiveStartKey;
+      do {
+        const r = await doc.send(
+          new QueryCommand({
+            TableName,
+            IndexName: 'byType',
+            KeyConditionExpression: '#t = :t',
+            ExpressionAttributeNames: { '#t': 'type' },
+            ExpressionAttributeValues: { ':t': type },
+            ExclusiveStartKey,
+          })
+        );
+        out.push(...r.Items.map(strip));
+        ExclusiveStartKey = r.LastEvaluatedKey;
+      } while (ExclusiveStartKey);
+      return out;
+    },
+    async get(type, id) {
+      const r = await doc.send(new GetCommand({ TableName, Key: key(type, id), ConsistentRead: true }));
+      if (!r.Item) throw new NotFoundError(`${type} ${id} not found`);
+      return strip(r.Item);
+    },
+    async put(type, item) {
+      const extra = type === 'event' || type === 'call' ? { ttl: Math.floor(Date.now() / 1000) + 7 * 86400 } : {};
+      await doc.send(new PutCommand({ TableName, Item: { ...item, ...key(type, item.id), type, ...extra } }));
+      return item;
+    },
+    async clear() {
+      for (const type of ['hub', 'shelter', 'bundle', 'event', 'call']) {
+        for (const it of await this.list(type))
+          await doc.send(new DeleteCommand({ TableName, Key: key(type, it.id) }));
+      }
+    },
+    async claim(id, fields, now) {
+      try {
+        return await update('bundle', id, {
+          set: { ...fields, status: 'claimed' },
+          condition: '#st = :available OR (#st = :claimed AND #exp < :now)',
+          names: { '#st': 'status', '#exp': 'expiresAt' },
+          values: { ':available': 'available', ':claimed': 'claimed', ':now': now },
+        });
+      } catch (e) {
+        if (!isConditionFail(e)) throw e;
+        if (!(await exists('bundle', id))) throw new NotFoundError(`bundle ${id} not found`);
+        throw new ConflictError('Someone already claimed this bundle', 'ALREADY_CLAIMED');
+      }
+    },
+    async transition(id, { from, volunteerId, set = {}, remove = [] }) {
+      const values = { ':vol': volunteerId };
+      from.forEach((f, i) => (values[`:f${i}`] = f));
+      try {
+        return await update('bundle', id, {
+          set,
+          remove,
+          condition: `#st IN (${from.map((_, i) => `:f${i}`).join(', ')}) AND #by = :vol`,
+          names: { '#st': 'status', '#by': 'claimedBy' },
+          values,
+        });
+      } catch (e) {
+        if (!isConditionFail(e)) throw e;
+        if (!(await exists('bundle', id))) throw new NotFoundError(`bundle ${id} not found`);
+        throw new ConflictError('This run is no longer yours or has moved on', 'NOT_YOURS');
+      }
+    },
+    // Weather fields don't touch `version`, so they never collide with needs edits.
+    async patchShelter(id, fields) {
+      try {
+        return await update('shelter', id, { set: fields, condition: 'attribute_exists(pk)' });
+      } catch (e) {
+        if (isConditionFail(e)) throw new NotFoundError(`shelter ${id} not found`);
+        throw e;
+      }
+    },
+    async updateShelterNeeds(id, expectedVersion, needs, now) {
+      try {
+        return await update('shelter', id, {
+          set: { needs, version: expectedVersion + 1, needsUpdatedAt: now },
+          condition: '#v = :expected',
+          names: { '#v': 'version' },
+          values: { ':expected': expectedVersion },
+        });
+      } catch (e) {
+        if (!isConditionFail(e)) throw e;
+        if (!(await exists('shelter', id))) throw new NotFoundError(`shelter ${id} not found`);
+        throw new ConflictError('Shelter changed, retry', 'STALE');
+      }
+    },
+  };
+}

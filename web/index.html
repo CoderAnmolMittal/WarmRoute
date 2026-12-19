@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WarmRoute · Every blanket, to the person who needs it tonight</title>
+  <meta name="description" content="Volunteers, night shelters and collection points coordinating winter clothing drives in real time. Built on AWS." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧣</text></svg>" />
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">🧣</span>
+      <div>
+        <h1>WarmRoute</h1>
+        <p class="tag">Every blanket, to the person who needs it tonight. In a shelter, or on the street.</p>
+      </div>
+    </div>
+    <div class="meter" title="Pieces delivered in the last 24 hours. Each one keeps roughly one person warm.">
+      <span class="meter-num" id="warm-count">0</span>
+      <span class="meter-label">people kept warm<br />tonight</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Choose your role">
+    <button role="tab" data-role="volunteer" aria-selected="true">🚲 I'm a volunteer</button>
+    <button role="tab" data-role="shelter" aria-selected="false">🏠 I run a shelter</button>
+    <button role="tab" data-role="hub" aria-selected="false">📦 Collection point</button>
+    <button role="tab" data-role="call" aria-selected="false" class="tab-call">📞 Garam Call helpline</button>
+  </nav>
+
+  <main class="layout">
+    <section class="panel" id="panel"></section>
+    <aside class="side">
+      <div id="map" class="map" aria-label="Map of collection points and shelters"></div>
+      <div class="legend">
+        <span><i class="dot hub"></i>Collection point</span>
+        <span><i class="dot shelter"></i>Shelter (size = need)</span>
+        <span><i class="dot street"></i>Person on the street</span>
+        <span><i class="line"></i>Run in progress</span>
+      </div>
+      <div class="card feed">
+        <h3>Live activity</h3>
+        <ol id="feed"></ol>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <span>Runs on AWS Lambda · API Gateway · DynamoDB · Amazon Bedrock · EventBridge · S3 + CloudFront · built with AWS SAM</span>
+    <span>
+      <button class="link" id="reset">Reset demo data</button>
+    </span>
+  </footer>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

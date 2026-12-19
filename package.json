@@ -1,0 +1,20 @@
+{
+  "name": "warmroute",
+  "version": "1.0.0",
+  "description": "Every blanket, to the person who needs it tonight: in a shelter or on the street. Garam Call voice helpline + volunteer coordination on AWS.",
+  "main": "src/lambda.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1194.0",
+    "@aws-sdk/client-dynamodb": "^3.1194.0",
+    "@aws-sdk/lib-dynamodb": "^3.1194.0"
+  },
+  "devDependencies": {
+    "dynalite": "^4.0.0"
+  },
+  "type": "module"
+}
