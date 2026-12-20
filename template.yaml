@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
   WarmRoute - get every donated blanket to the night shelter that needs it tonight.
-  Lambda + API Gateway (HTTP API) + DynamoDB + Amazon Bedrock + EventBridge Scheduler + S3/CloudFront,
+  Lambda + API Gateway (HTTP API) + DynamoDB + Amazon Bedrock + EventBridge Scheduler (+ optional S3/CloudFront),
   plus an Amazon Connect-ready voice agent (Garam Call).
 
 Parameters:
@@ -34,6 +34,16 @@ Parameters:
     Default: 'true'
     AllowedValues: ['true', 'false']
     Description: Expose POST /api/demo/reset to reload demo data. Turn off for real use.
+  UseCloudFront:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >
+      Also put the site behind CloudFront + S3. Off by default: the API Gateway URL already serves
+      the whole site over HTTPS, and new AWS accounts must be verified before creating CloudFront.
+
+Conditions:
+  WithCdn: !Equals [!Ref UseCloudFront, 'true']
 
 Globals:
   Function:
@@ -155,6 +165,19 @@ Resources:
             ApiId: !Ref Api
             Path: /api/{proxy+}
             Method: ANY
+        # The web app (index.html, JS, CSS) is served by the same function.
+        Site:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /{proxy+}
+            Method: GET
+        SiteRoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /
+            Method: GET
 
   # Garam Call on a real phone number: Amazon Connect contact flows invoke this per turn.
   # Costs nothing until a Connect instance calls it. See docs/PHONE_LINE.md.
@@ -206,6 +229,7 @@ Resources:
 
   WebBucket:
     Type: AWS::S3::Bucket
+    Condition: WithCdn
     Properties:
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
@@ -215,6 +239,7 @@ Resources:
 
   WebBucketPolicy:
     Type: AWS::S3::BucketPolicy
+    Condition: WithCdn
     Properties:
       Bucket: !Ref WebBucket
       PolicyDocument:
@@ -229,6 +254,7 @@ Resources:
 
   WebOac:
     Type: AWS::CloudFront::OriginAccessControl
+    Condition: WithCdn
     Properties:
       OriginAccessControlConfig:
         Name: !Sub ${AWS::StackName}-web
@@ -239,6 +265,7 @@ Resources:
   # One HTTPS URL: the web app from S3, and /api/* forwarded to API Gateway (no CORS needed).
   Cdn:
     Type: AWS::CloudFront::Distribution
+    Condition: WithCdn
     Properties:
       DistributionConfig:
         Enabled: true
@@ -270,12 +297,17 @@ Resources:
 Outputs:
   AppUrl:
     Description: Open this to use WarmRoute
-    Value: !Sub https://${Cdn.DomainName}
+    Value: !If
+      - WithCdn
+      - !Sub https://${Cdn.DomainName}
+      - !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
   ApiUrl:
     Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
   WebBucketName:
+    Condition: WithCdn
     Value: !Ref WebBucket
   DistributionId:
+    Condition: WithCdn
     Value: !Ref Cdn
   TableName:
     Value: !Ref Table

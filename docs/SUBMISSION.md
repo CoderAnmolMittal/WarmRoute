@@ -21,7 +21,7 @@ Deployed with AWS SAM in ap-south-1. Amazon Cognito for sign-up, sign-in and pas
 Gateway (throttled) and AWS Lambda for the API; Amazon DynamoDB with conditional writes for claims
 and handovers, optimistic locking and TTL; Amazon Bedrock (Nova Lite, Converse API with tool use) to
 understand shelters' Hindi messages and run the Garam Call voice agent; Amazon Location Service to
-geocode any place in India; EventBridge Scheduler for forecast lows; S3 + CloudFront for hosting;
+geocode any place in India; EventBridge Scheduler for forecast lows; API Gateway serving the app and API on one HTTPS origin;
 a Lambda ready for Amazon Connect; X-Ray tracing.
 
 **What was the hard part?**
@@ -36,5 +36,5 @@ A toll-free Garam Call number on Amazon Connect, SMS updates for donors, more ci
 
 **Links:**
 - Repository: https://github.com/CoderAnmolMittal/WarmRoute
-- Live app: <your CloudFront URL>
+- Live app: <your AppUrl from the deploy>
 - Demo video: <your link, under 3 minutes>

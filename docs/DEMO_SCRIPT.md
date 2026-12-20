@@ -1,6 +1,6 @@
 # WarmRoute: 3-minute demo video script
 
-Record at 1920×1080 on your deployed CloudFront URL in Chrome. Open three windows: **donor** (light
+Record at 1920×1080 on your deployed AppUrl in Chrome. Open three windows: **donor** (light
 mode), **volunteer** (dark mode), **shelter**. Sign each into its demo account with the buttons on the
 sign-in page. As admin, press **Reset demo** before recording.
 
@@ -42,6 +42,6 @@ Volunteer window: the street request is now the top run.
 **Screen:** README architecture diagram.
 > "Cognito for sign-in, Lambda and API Gateway, DynamoDB conditional writes so two volunteers can never
 > take the same pickup, Bedrock for Hindi, Location Service for any place in India, EventBridge for
-> forecasts, CloudFront and S3. One SAM command deploys it, on the free tier."
+> forecasts. One SAM command deploys it, on the free tier."
 
 Tips: zoom the browser to 110%; if voice misbehaves, use the quick-reply chips; keep it under 3:00.

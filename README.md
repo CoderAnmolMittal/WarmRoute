@@ -58,9 +58,7 @@ until a volunteer takes the run; phone numbers only go to the people on that run
 
 ```mermaid
 flowchart LR
-  U[Browser: donors, volunteers,<br/>shelters, Garam Call] -->|HTTPS| CF[Amazon CloudFront]
-  CF -->|static| S3[(Amazon S3)]
-  CF -->|/api/*| APIGW[API Gateway HTTP API<br/>throttled]
+  U[Browser: donors, volunteers,<br/>shelters, Garam Call] -->|HTTPS| APIGW[API Gateway HTTP API<br/>throttled]
   APIGW --> L[AWS Lambda · Node.js 22 arm64]
   L --> COG[Amazon Cognito<br/>user pool]
   L -->|conditional writes| DDB[(Amazon DynamoDB)]
@@ -73,12 +71,12 @@ flowchart LR
 | AWS service | Used for |
 | --- | --- |
 | Amazon Cognito | Sign-up, sign-in, password reset, token verification (aws-jwt-verify). |
-| AWS Lambda + API Gateway | The whole API; one handler, routes in `src/api.js`. |
+| AWS Lambda + API Gateway | The whole API and the web app on one HTTPS origin; one handler, routes in `src/api.js`. |
 | Amazon DynamoDB | Single table + `byType` GSI; conditional writes for claims and handovers, optimistic locking for shelter needs, TTL for calls and activity. |
 | Amazon Bedrock | Understands shelters' messages and runs the Garam Call conversation (Converse API, forced tool use). Falls back to an offline Hinglish parser. |
 | Amazon Location Service | Geocodes any place a caller or user names (OpenStreetMap as fallback). |
 | Amazon EventBridge Scheduler | Refreshes tonight's forecast lows (Open-Meteo) for Cold Night Priority. |
-| Amazon S3 + CloudFront | Hosts the app on one HTTPS origin with the API. |
+| Amazon S3 + CloudFront (optional) | Deploy with `UseCloudFront=true` to serve the app from a CDN (new AWS accounts need verification first). |
 | Amazon Connect (ready) | `ConnectFunction` deployed with invoke permission for a real helpline number. |
 | AWS SAM, X-Ray | One-command deploy; tracing on. |
 
