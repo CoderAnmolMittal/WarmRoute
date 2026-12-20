@@ -15,6 +15,20 @@ Parameters:
     Default: bedrock
     AllowedValues: [bedrock, rules]
     Description: Use Amazon Bedrock for message intake, or the built-in Hinglish rules only.
+  AdminEmails:
+    Type: String
+    Default: ''
+    Description: Comma-separated emails that can verify shelters and reload demo data.
+  AutoConfirmSignups:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Skip the email code at sign-up (smoother for a demo). Set false to require email confirmation.
+  AutoVerifyShelters:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Show new shelters immediately instead of waiting for an admin.
   AllowDemoReset:
     Type: String
     Default: 'true'
@@ -31,6 +45,13 @@ Globals:
     Environment:
       Variables:
         TABLE_NAME: !Ref Table
+        GEOCODER: aws
+        USER_POOL_ID: !Ref UserPool
+        USER_POOL_CLIENT_ID: !Ref UserPoolClient
+        ADMIN_EMAILS: !Ref AdminEmails
+        AUTO_CONFIRM_SIGNUPS: !Ref AutoConfirmSignups
+        AUTO_VERIFY_SHELTERS: !Ref AutoVerifyShelters
+        ALLOW_DEMO_RESET: !Ref AllowDemoReset
         NODE_OPTIONS: --enable-source-maps
 
 Resources:
@@ -57,8 +78,47 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
+  # Sign-in for volunteers, donors, shelter staff and admins.
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub ${AWS::StackName}-users
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Schema:
+        - { Name: email, Required: true, Mutable: true }
+        - { Name: name, Required: true, Mutable: true }
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: false
+          RequireUppercase: false
+          RequireNumbers: true
+          RequireSymbols: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - { Name: verified_email, Priority: 1 }
+      UserPoolTier: ESSENTIALS
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: warmroute-web
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      IdTokenValidity: 12
+      AccessTokenValidity: 12
+      RefreshTokenValidity: 30
+      TokenValidityUnits: { IdToken: hours, AccessToken: hours, RefreshToken: days }
+
   Api:
     Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 100
+        ThrottlingRateLimit: 50
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -70,15 +130,24 @@ Resources:
         Variables:
           INTAKE_MODE: !Ref IntakeMode
           BEDROCK_MODEL_ID: !Ref BedrockModelId
-          ALLOW_DEMO_RESET: !Ref AllowDemoReset
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref Table }
         - Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:AdminConfirmSignUp
+                - cognito-idp:AdminUpdateUserAttributes
+                - cognito-idp:AdminCreateUser
+                - cognito-idp:AdminSetUserPassword
+              Resource: !GetAtt UserPool.Arn
             - Effect: Allow
               Action: [bedrock:InvokeModel]
               Resource:
                 - arn:aws:bedrock:*::foundation-model/*
                 - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
+            - Effect: Allow
+              Action: [geo-places:Geocode]
+              Resource: '*'
       Events:
         Api:
           Type: HttpApi
@@ -108,6 +177,9 @@ Resources:
               Resource:
                 - arn:aws:bedrock:*::foundation-model/*
                 - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
+            - Effect: Allow
+              Action: [geo-places:Geocode]
+              Resource: '*'
 
   ConnectInvokePermission:
     Type: AWS::Lambda::Permission
@@ -207,6 +279,8 @@ Outputs:
     Value: !Ref Cdn
   TableName:
     Value: !Ref Table
+  UserPoolId:
+    Value: !Ref UserPool
   ConnectFunctionArn:
     Description: Add this Lambda to your Amazon Connect instance for a real Garam Call number
     Value: !GetAtt ConnectFunction.Arn

@@ -1,76 +1,47 @@
 # WarmRoute: 3-minute demo video script
 
-Target length: 2:50. Record at 1920×1080 with the deployed CloudFront URL in the address bar.
-Use Chrome (voice in and out work best there). Have two windows side by side for the live parts.
-Click **Reset demo data** before you hit record. Do one warm-up call off camera so Bedrock is fast.
+Record at 1920×1080 on your deployed CloudFront URL in Chrome. Open three windows: **donor** (light
+mode), **volunteer** (dark mode), **shelter**. Sign each into its demo account with the buttons on the
+sign-in page. As admin, press **Reset demo** before recording.
 
----
+## 0:00 – 0:20 · Who it's for
+**Screen:** landing page, then toggle dark mode.
+> "Every winter Delhi runs blanket drives on WhatsApp. Pickups get duplicated, donors never learn
+> where their blankets went, and people sleeping outside are missed. WarmRoute fixes that, and every
+> handover is verified."
 
-## 0:00 – 0:20 · The problem (who it's for)
+## 0:20 – 0:45 · Donor posts a pickup
+**Donor window:** add 6 blankets, area "Chandni Chowk", address, **Post pickup**. Point at the code.
+> "A donor posts what they have and when. They get a private pickup code, and a live timeline."
 
-**Screen:** WarmRoute home, volunteer view, map visible.
+## 0:45 – 1:25 · Volunteer: matched, verified pickup
+**Volunteer window:** the new run appears. Point at distance and the cold badge. **Take this run**.
+Show donor name, phone, address and Directions. Type the donor's code, **Confirm pickup**.
+**Donor window:** timeline shows the volunteer's name, then "Collected, verified with your code".
+> "Volunteers sign up with their area, vehicle and availability, and only see runs they can reach,
+> ranked by need, distance and tonight's temperature from an EventBridge schedule. They can't mark it
+> collected without the donor's code."
 
-> "Every winter, Delhi runs blanket drives. But the coordination is a WhatsApp group, and the people
-> who need it most, those sleeping on the pavement outside any shelter, are invisible to it.
-> They don't have smartphones, and many can't read. So we asked: what if they could just call?"
+## 1:25 – 1:50 · Shelter confirms
+**Shelter window:** the run is under "On the way". Read the delivery code aloud.
+**Volunteer window:** enter it, **Confirm delivery**. **Donor window:** "Delivered to … confirmed by the shelter".
+> "The shelter gives its code, so the donor sees exactly where their blankets ended up."
 
-## 0:20 – 1:05 · The X factor: Garam Call
+## 1:50 – 2:10 · Bas bol do
+**Shelter window:** mic, say "aaj raat 30 kambal aur 10 jacket chahiye", **Update needs**.
+> "Caretakers just say what they need in Hindi. Amazon Bedrock fills the form."
 
-**Screen:** click **📞 Garam Call helpline**, press the green call button. Let the agent speak (Hindi, with
-English captions on screen). Answer by voice:
-*"Kashmiri Gate metro ke paas hoon"* → *"hum teen log hain"* → *"kambal chahiye, ek bachcha bhi hai"* → *"haan"*.
+## 2:10 – 2:35 · Garam Call
+**Any window:** Garam Call, call button, say "Kashmiri Gate ke paas hoon", "teen log", "kambal chahiye", "haan".
+Volunteer window: the street request is now the top run.
+> "People on the street don't have apps. So they just call and talk. The AI files the request and
+> it jumps to the top of every nearby volunteer's list. It's built for Amazon Connect, so a toll-free
+> number is a setup step."
 
-> "This is Garam Call. Anyone on the street, or anyone walking past, calls and just talks, in Hindi.
-> The AI on Amazon Bedrock asks where they are, how many people, and what they need. It knows
-> Delhi landmarks, it assumes one blanket per person, and it reads the request back before filing it.
-> Here it runs in the browser; the same agent is deployed for Amazon Connect, so it can sit behind
-> a toll-free number."
+## 2:35 – 2:55 · Where AWS fits
+**Screen:** README architecture diagram.
+> "Cognito for sign-in, Lambda and API Gateway, DynamoDB conditional writes so two volunteers can never
+> take the same pickup, Bedrock for Hindi, Location Service for any place in India, EventBridge for
+> forecasts, CloudFront and S3. One SAM command deploys it, on the free tier."
 
-Point at the reference number and the pink pin that appears on the map.
-
-## 1:05 – 1:30 · Volunteers see them first
-
-**Screen:** **I'm a volunteer**. The top card is the street request, with the pink "On the street, no roof" badge.
-
-> "That caller is now the top run for every volunteer, because they have no roof at all. The volunteer
-> takes only the three blankets and one kid's sweater needed; the rest of the bundle stays at the
-> collection point for the next run. Below that, shelters are ranked by need, distance and tonight's
-> forecast low, which an EventBridge schedule pulls every three hours."
-
-Type your name, **Claim run**, **I've picked it up**. The dashed route appears on the map.
-
-## 1:30 – 1:55 · Shelters just say it too
-
-**Screen:** **I run a shelter** → Kashmere Gate. Click the mic and say
-*"Bhaiya 60 log hain aaj, 45 razai aur 12 bacchon ke sweater bhej do"*, then **Understand** → **Yes, update**.
-
-> "Shelter caretakers do the same: one sentence, in Hindi, and Bedrock turns it into a request."
-
-## 1:55 – 2:25 · The hard part: change mid-route, and double claims
-
-**Screen:** right window (shelter) sets the shelter you're heading to to 0 blankets and saves.
-Left window: the run card turns red with reroute options. Click one, then **Delivered**. The
-"people kept warm tonight" meter jumps. Then click **Try a double claim**.
-
-> "If a shelter's needs change while I'm on the road, WarmRoute notices and reroutes me.
-> And if two volunteers tap the same bundle at the same instant, a single DynamoDB conditional write
-> means exactly one wins. We test it with twenty at once."
-
-## 2:25 – 2:50 · Where AWS fits
-
-**Screen:** the architecture diagram from the README.
-
-> "It's all serverless on AWS: CloudFront and S3 for the app, API Gateway and Lambda for the API,
-> DynamoDB for stock that stays correct, Bedrock for understanding Hindi, EventBridge for the weather,
-> and a Lambda ready for Amazon Connect. One SAM command deploys it, inside the free tier.
-> WarmRoute: every blanket, to the person who needs it tonight."
-
----
-
-### Recording tips
-
-- If the browser has no Hindi voice installed, the agent speaks the English line; the Hindi text still shows.
-  On Windows, add the Hindi language pack for a Hindi voice; on Android Chrome it is built in.
-- If voice recognition misbehaves on camera, use the quick-reply chips under the call; it looks the same.
-- Zoom the browser to 110–125% so text is readable.
-- Keep it under 3:00. The judges stop watching at three minutes.
+Tips: zoom the browser to 110%; if voice misbehaves, use the quick-reply chips; keep it under 3:00.

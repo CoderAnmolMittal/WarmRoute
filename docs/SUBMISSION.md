@@ -2,48 +2,39 @@
 
 **Project name:** WarmRoute
 
-**Tagline (one line):** Every blanket, to the person who needs it tonight: in a shelter, or on the street.
+**Tagline:** Warm clothes, to the people who need them tonight, with every handover verified.
 
-**Track / theme:** Winter and the festive season (grew out of the "Blanket Run" project idea)
+**Short description:**
+WarmRoute connects donors, volunteers and night shelters for winter clothing drives. Donors post a
+pickup and get a private code; a nearby volunteer, matched by need, distance and tonight's temperature,
+can only collect with that code; the shelter confirms delivery with its own code, and the donor sees
+the whole journey. People sleeping outside can call Garam Call and ask for help in Hindi.
 
-**Short description (≈60 words):**
-WarmRoute connects winter clothing drives with the people who need them. Anyone sleeping outside can
-call Garam Call and simply talk in Hindi; an AI agent on Amazon Bedrock asks where they are and what
-they need and puts them at the top of every volunteer's map. Shelters request by voice too. Runs are
-ranked by need, distance and tonight's forecast low, and DynamoDB conditional writes make double-claims impossible.
-
-**Who is it for, and why would they use it this season?**
-People sleeping on the pavements of North Indian cities in December and January, and the volunteer groups,
-RWAs, college NSS units and night shelters trying to reach them. Today drives are coordinated on WhatsApp:
-pickups get duplicated, some shelters get too much and others nothing, and people outside any shelter are
-missed entirely because they have no smartphone and often can't read. With Garam Call, a phone call is
-enough. Volunteers get one screen showing who needs what tonight, ranked by urgency and cold, and who is
-already on the way.
+**Who is it for, and why this season?**
+Donors, RWAs and college groups running blanket drives in December–January, the volunteers who carry
+them, the night shelters that need them, and people sleeping on the street who are missed today. It
+replaces WhatsApp coordination with one screen per role and verified handovers, so donations reach
+the coldest places first and donors can trust they arrived.
 
 **How does it use AWS?**
-Fully serverless, deployed with AWS SAM in ap-south-1. Amazon CloudFront + S3 host the app; API Gateway
-(HTTP API) + AWS Lambda (Node.js 22, arm64) run the API; Amazon DynamoDB stores everything in one table
-with conditional writes (atomic claims and claim expiry), optimistic locking (shelter needs) and TTL.
-Amazon Bedrock (Amazon Nova Lite via the Converse API with forced tool use) runs the Garam Call voice agent
-and understands shelters' messages. Amazon EventBridge Scheduler triggers a Lambda every 3 hours to fetch
-forecast lows for Cold Night Priority. A separate Lambda is deployed with Amazon Connect invoke permission,
-so the voice agent can be put behind a real phone number. X-Ray tracing is on. It fits in the free tier.
+Deployed with AWS SAM in ap-south-1. Amazon Cognito for sign-up, sign-in and password reset; API
+Gateway (throttled) and AWS Lambda for the API; Amazon DynamoDB with conditional writes for claims
+and handovers, optimistic locking and TTL; Amazon Bedrock (Nova Lite, Converse API with tool use) to
+understand shelters' Hindi messages and run the Garam Call voice agent; Amazon Location Service to
+geocode any place in India; EventBridge Scheduler for forecast lows; S3 + CloudFront for hosting;
+a Lambda ready for Amazon Connect; X-Ray tracing.
 
 **What was the hard part?**
-Two things. First, a voice conversation with someone who may be cold, distressed and speaking mixed Hindi
-and English: the agent fills slots across turns (place, people, needs), maps landmarks to coordinates,
-assumes one blanket per person when no number is given, and confirms before filing. It falls back to
-an offline Hinglish parser if Bedrock is unreachable. Second, keeping stock correct when two volunteers
-claim the same bundle or needs change mid-route: claims are one conditional UpdateItem, so exactly one of
-any number of simultaneous claims wins (tested with 20 concurrent claims against real DynamoDB semantics),
-claims expire after an hour with no cron, bundles are split so street runs take only what's needed, and
-a route check reroutes volunteers when a shelter's needs drop. 42 automated tests cover these paths.
+Trust. Two volunteers must never take the same pickup (one conditional write; tested with 20 at
+once), abandoned claims must free themselves (expiry inside the same condition), and every handover
+must be provable (donor code at pickup, shelter code or confirmation at delivery), without exposing
+anyone's address or phone beyond the people on that run. Plus a Hindi voice conversation that works for
+someone cold and in a hurry. 60 automated tests cover these paths.
 
 **What's next?**
-A real Garam Call number on Amazon Connect (toll-free numbers in India need business verification),
-SMS confirmations, Amazon Location Service for any landmark, Cognito sign-in for volunteers, and more cities.
+A toll-free Garam Call number on Amazon Connect, SMS updates for donors, more cities.
 
 **Links:**
-- Repository: <your GitHub URL>
+- Repository: https://github.com/CoderAnmolMittal/WarmRoute
 - Live app: <your CloudFront URL>
-- Demo video: <your YouTube / Drive link, under 3 minutes>
+- Demo video: <your link, under 3 minutes>

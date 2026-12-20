@@ -5,6 +5,17 @@ export const ITEM_LABELS = { blankets: 'Blankets', jackets: 'Jackets', kidswear:
 
 // A claim that is never picked up is released automatically after this long.
 export const CLAIM_TTL_MS = 60 * 60 * 1000;
+// People on the street have no roof at all, so their requests jump the queue.
+export const STREET_BONUS = 15;
+export const STREET_TTL_MS = 12 * 60 * 60 * 1000;
+// Never suggest a run longer than this, whatever the volunteer's own radius.
+export const MAX_RUN_KM = 60;
+export const VEHICLES = {
+  walk: { label: 'On foot', radiusKm: 3 },
+  cycle: { label: 'Bicycle', radiusKm: 8 },
+  scooter: { label: 'Scooter / bike', radiusKm: 20 },
+  car: { label: 'Car', radiusKm: 40 },
+};
 
 export class ConflictError extends Error {
   constructor(message, code = 'CONFLICT') {
@@ -14,6 +25,12 @@ export class ConflictError extends Error {
 }
 export class NotFoundError extends Error {}
 export class ValidationError extends Error {}
+export class AuthError extends Error {
+  constructor(message = 'Please sign in', status = 401) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export function cleanItems(raw = {}) {
   const out = {};
@@ -41,10 +58,9 @@ export function effectiveStatus(bundle, now) {
   if (bundle.status === 'claimed' && bundle.expiresAt && bundle.expiresAt < now) return 'available';
   return bundle.status;
 }
+export const isActive = (b, now) => ['claimed', 'in_transit'].includes(effectiveStatus(b, now));
 
-const isActive = (b, now) => ['claimed', 'in_transit'].includes(effectiveStatus(b, now));
-
-// Items already on their way to a shelter, optionally ignoring one bundle.
+// Items already on their way to a destination, optionally ignoring one bundle.
 export function pledgedFor(shelterId, bundles, now, excludeBundleId) {
   const p = Object.fromEntries(ITEMS.map((k) => [k, 0]));
   for (const b of bundles) {
@@ -59,10 +75,8 @@ export function unmetFor(shelter, bundles, now, excludeBundleId) {
   return Object.fromEntries(ITEMS.map((k) => [k, Math.max(0, (shelter.needs[k] || 0) - p[k])]));
 }
 
-// How many pieces in this bundle the shelter can actually use.
-export function usefulPieces(items, unmet) {
-  return ITEMS.reduce((s, k) => s + Math.min(items[k] || 0, unmet[k] || 0), 0);
-}
+export const usefulPieces = (items, unmet) => ITEMS.reduce((s, k) => s + Math.min(items[k] || 0, unmet[k] || 0), 0);
+export const takeFor = (items, unmet) => Object.fromEntries(ITEMS.map((k) => [k, Math.min(items[k] || 0, unmet[k] || 0)]));
 
 // Cold Night Priority: the colder tonight's forecast low, the more a delivery there is worth.
 export function coldBoost(lowC) {
@@ -73,75 +87,74 @@ export function coldBoost(lowC) {
   return 1;
 }
 
-// Score a delivery: useful pieces, boosted on cold nights, discounted gently by distance.
-// People on the street have no roof at all, so their requests jump the queue.
-export const STREET_BONUS = 15;
 export const runScore = (useful, km, lowC, street = false) =>
   ((useful + (street && useful > 0 ? STREET_BONUS : 0)) * coldBoost(lowC)) / (1 + km / 8);
 
-export const STREET_TTL_MS = 12 * 60 * 60 * 1000;
-// Shelters always count; street requests only while open and recent.
+// Shelters count once verified; street requests only while open and recent.
 export const isOpenDestination = (s, now) =>
-  s.kind !== 'street' || (now - s.createdAt < STREET_TTL_MS && total(s.needs) > 0);
+  s.kind === 'street' ? now - s.createdAt < STREET_TTL_MS && total(s.needs) > 0 : s.verified !== false;
 
-export function rankShelters(bundle, hub, shelters, bundles, now, excludeBundleId = bundle.id) {
+export function rankShelters(bundle, from, shelters, bundles, now, excludeBundleId = bundle.id) {
   return shelters
     .map((s) => {
       const unmet = unmetFor(s, bundles, now, excludeBundleId);
       const useful = usefulPieces(bundle.items, unmet);
-      const km = distanceKm(hub, s);
+      const km = distanceKm(from, s);
       return {
         shelterId: s.id,
         shelterName: s.name,
+        kind: s.kind || 'shelter',
         useful,
         km: Math.round(km * 10) / 10,
         tonightLowC: s.tonightLowC ?? null,
-        coldBoost: coldBoost(s.tonightLowC),
-        kind: s.kind || 'shelter',
         score: runScore(useful, km, s.tonightLowC, s.kind === 'street'),
       };
     })
-    .filter((r) => r.useful > 0)
+    .filter((r) => r.useful > 0 && r.km <= MAX_RUN_KM)
     .sort((a, b) => b.score - a.score);
 }
 
-export const takeFor = (items, unmet) => Object.fromEntries(ITEMS.map((k) => [k, Math.min(items[k] || 0, unmet[k] || 0)]));
-
 // Greedy plan. People on the street go first: each open street request is matched to the
-// bundle that serves it best (taking only what's needed). Then every remaining bundle is paired
-// with the shelter where it does the most good. Earlier suggestions count as pledged, so two
-// suggestions never chase the same need.
-export function suggestRuns(hubs, shelters, bundles, now) {
-  const hubById = Object.fromEntries(hubs.map((h) => [h.id, h]));
+// donation that serves it best (taking only what's needed). Then every remaining donation is
+// paired with the shelter where it does the most good. Earlier suggestions count as pledged,
+// so two suggestions never chase the same need. `near` limits pickups to a volunteer's area.
+export function suggestRuns(shelters, bundles, now, near) {
   const virtual = bundles.map((b) => ({ ...b }));
+  const reachable = (b) => !near || distanceKm(near, b.pickup) <= near.radiusKm;
   const free = () =>
-    virtual.filter((b) => effectiveStatus(b, now) === 'available' && hubById[b.hubId]).sort((a, b) => total(b.items) - total(a.items));
+    virtual
+      .filter((b) => effectiveStatus(b, now) === 'available' && b.pickup && reachable(b))
+      .sort((a, b) => total(b.items) - total(a.items));
   const runs = [];
   const pledge = (b, target, best, items) => {
     runs.push({
-      bundleId: b.id, hubId: b.hubId, hubName: hubById[b.hubId].name, ...best, items,
+      bundleId: b.id,
+      pickup: b.pickup,
+      donorName: b.donorName,
+      pickupKm: near ? Math.round(distanceKm(near, b.pickup) * 10) / 10 : null,
+      ...best,
+      items,
       split: total(items) < total(b.items),
     });
-    // Pretend it's claimed so later bundles see the reduced need.
     b.items = items;
     b.status = 'claimed';
     b.shelterId = target.id;
     b.expiresAt = now + CLAIM_TTL_MS;
   };
 
-  const streets = shelters.filter((s) => s.kind === 'street').sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const open = shelters.filter((s) => isOpenDestination(s, now));
+  const streets = open.filter((s) => s.kind === 'street').sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   for (const st of streets) {
     let pick = null;
     for (const b of free()) {
-      const [r] = rankShelters(b, hubById[b.hubId], [st], virtual, now);
+      const [r] = rankShelters(b, b.pickup, [st], virtual, now);
       if (r && (!pick || r.score > pick.r.score)) pick = { b, r };
     }
     if (pick) pledge(pick.b, st, pick.r, takeFor(pick.b.items, unmetFor(st, virtual, now, pick.b.id)));
   }
-
-  const regular = shelters.filter((s) => s.kind !== 'street');
+  const regular = open.filter((s) => s.kind !== 'street');
   for (const b of free()) {
-    const [best] = rankShelters(b, hubById[b.hubId], regular, virtual, now);
+    const [best] = rankShelters(b, b.pickup, regular, virtual, now);
     if (best) pledge(b, regular.find((s) => s.id === best.shelterId), best, b.items);
   }
   const tier = (r) => (r.kind === 'street' ? 1 : 0);
@@ -149,21 +162,20 @@ export function suggestRuns(hubs, shelters, bundles, now) {
 }
 
 // The mid-route check: is the bundle still useful where it's headed?
-export function checkRoute(bundle, hubs, shelters, bundles, now) {
+export function checkRoute(bundle, shelters, bundles, now) {
   const target = shelters.find((s) => s.id === bundle.shelterId);
-  if (!target) throw new NotFoundError('Target shelter not found');
-  const hub = hubs.find((h) => h.id === bundle.hubId);
+  if (!target) throw new NotFoundError('Destination not found');
   const unmet = unmetFor(target, bundles, now, bundle.id);
   const useful = usefulPieces(bundle.items, unmet);
   const pieces = total(bundle.items);
   const ratio = pieces ? useful / pieces : 0;
   const status = ratio >= 0.75 ? 'ok' : ratio > 0 ? 'partial' : 'not_needed';
   // Once the bundle is on the road the volunteer is heading for the target, so measure from there.
-  const from = effectiveStatus(bundle, now) === 'in_transit' || !hub ? target : hub;
+  const from = effectiveStatus(bundle, now) === 'in_transit' || !bundle.pickup ? target : bundle.pickup;
   const alternatives =
     status === 'ok'
       ? []
-      : rankShelters(bundle, from, shelters.filter((s) => s.id !== target.id), bundles, now)
+      : rankShelters(bundle, from, shelters.filter((s) => s.id !== target.id && isOpenDestination(s, now)), bundles, now)
           .filter((r) => r.useful > useful)
           .slice(0, 3);
   return {
@@ -176,7 +188,6 @@ export function checkRoute(bundle, hubs, shelters, bundles, now) {
   };
 }
 
-// Apply a delivery to a shelter's needs. Returns new needs and the surplus that wasn't needed.
 export function applyDelivery(needs, items) {
   const next = {};
   const surplus = {};

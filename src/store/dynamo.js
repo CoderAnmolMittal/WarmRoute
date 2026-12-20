@@ -89,10 +89,18 @@ export function createDynamoStore({ tableName, client } = {}) {
       await doc.send(new PutCommand({ TableName, Item: { ...item, ...key(type, item.id), type, ...extra } }));
       return item;
     },
-    async clear() {
-      for (const type of ['hub', 'shelter', 'bundle', 'event', 'call']) {
+    async clear(types = ['shelter', 'bundle', 'event', 'call']) {
+      for (const type of types) {
         for (const it of await this.list(type))
           await doc.send(new DeleteCommand({ TableName, Key: key(type, it.id) }));
+      }
+    },
+    async patch(type, id, fields) {
+      try {
+        return await update(type, id, { set: fields, condition: 'attribute_exists(pk)' });
+      } catch (e) {
+        if (isConditionFail(e)) throw new NotFoundError(`${type} ${id} not found`);
+        throw e;
       }
     },
     async claim(id, fields, now) {
@@ -106,33 +114,25 @@ export function createDynamoStore({ tableName, client } = {}) {
       } catch (e) {
         if (!isConditionFail(e)) throw e;
         if (!(await exists('bundle', id))) throw new NotFoundError(`bundle ${id} not found`);
-        throw new ConflictError('Someone already claimed this bundle', 'ALREADY_CLAIMED');
+        throw new ConflictError('Someone already claimed this pickup', 'ALREADY_CLAIMED');
       }
     },
-    async transition(id, { from, volunteerId, set = {}, remove = [] }) {
-      const values = { ':vol': volunteerId };
+    async transition(id, { from, where = {}, set = {}, remove = [] }) {
+      const values = {};
+      const names = { '#st': 'status' };
       from.forEach((f, i) => (values[`:f${i}`] = f));
+      const conds = [`#st IN (${from.map((_, i) => `:f${i}`).join(', ')})`];
+      Object.entries(where).forEach(([k, v], i) => {
+        names[`#w${i}`] = k;
+        values[`:w${i}`] = v;
+        conds.push(`#w${i} = :w${i}`);
+      });
       try {
-        return await update('bundle', id, {
-          set,
-          remove,
-          condition: `#st IN (${from.map((_, i) => `:f${i}`).join(', ')}) AND #by = :vol`,
-          names: { '#st': 'status', '#by': 'claimedBy' },
-          values,
-        });
+        return await update('bundle', id, { set, remove, condition: conds.join(' AND '), names, values });
       } catch (e) {
         if (!isConditionFail(e)) throw e;
         if (!(await exists('bundle', id))) throw new NotFoundError(`bundle ${id} not found`);
-        throw new ConflictError('This run is no longer yours or has moved on', 'NOT_YOURS');
-      }
-    },
-    // Weather fields don't touch `version`, so they never collide with needs edits.
-    async patchShelter(id, fields) {
-      try {
-        return await update('shelter', id, { set: fields, condition: 'attribute_exists(pk)' });
-      } catch (e) {
-        if (isConditionFail(e)) throw new NotFoundError(`shelter ${id} not found`);
-        throw e;
+        throw new ConflictError('This pickup has moved on or is not yours', 'NOT_YOURS');
       }
     },
     async updateShelterNeeds(id, expectedVersion, needs, now) {

@@ -196,6 +196,7 @@ export async function understandTurnBedrock(c, text, { modelId = process.env.BED
   if (input.place && c.lat == null) {
     const lm = matchLandmark(input.place) || matchLandmark(text);
     if (lm) Object.assign(c, { landmark: lm.name, lat: lm.lat, lng: lm.lng, locationSource: 'landmark' });
+    else out.place = input.place;
   }
   if (Number.isInteger(input.people) && input.people > 0 && input.people < 500) c.people = input.people;
   for (const k of ITEMS) if (Number.isInteger(input[k]) && input[k] > 0 && input[k] < 1000) c.needs[k] = input[k];
@@ -217,6 +218,15 @@ export async function takeTurn(c, text, opts = {}) {
     }
     res ||= understandTurn(c, said);
   } else res = {};
+  // Not a landmark we know? Look the place up (Amazon Location Service / OpenStreetMap).
+  if (said && c.lat == null && opts.geocode && (c.stage === 'location' || res.place)) {
+    try {
+      const hit = await opts.geocode(res.place || said);
+      if (hit) Object.assign(c, { landmark: hit.name, lat: hit.lat, lng: hit.lng, locationSource: hit.source });
+    } catch (e) {
+      console.warn('Geocoding failed:', e.message);
+    }
+  }
   const before = c.stage;
   c.stage = res.confirmed ? 'done' : nextStage(c);
   if (c.stage === 'location' && before === 'location' && said) c.misses += 1;
